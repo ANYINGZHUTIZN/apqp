@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>APQP 五大阶段练习</title>
+<style>
+:root{
+  --bg:#f4f5f7; --panel:#ffffff; --panel2:#f7f8fa;
+  --text:#2b3340; --muted:#6b7686; --line:#dfe3ea;
+  --head:#465069; --num:#3a6ea5;
+  --ok:#2f9e6f; --err:#d6564a;
+  user-select: none;
+}
+*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI','Microsoft YaHei',sans-serif;}
+body{background:var(--bg);color:var(--text);padding:24px 16px 60px;}
+header{text-align:center;margin-bottom:22px;}
+header h1{font-size:24px;letter-spacing:.5px;color:var(--text);}
+header p{color:var(--muted);margin-top:8px;font-size:14px;}
+.wrap{max-width:1280px;margin:0 auto;}
+.toolbar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px;}
+.score{font-size:15px;color:var(--muted);}
+.score b{color:var(--num);font-size:18px;}
+button{border:none;border-radius:8px;padding:9px 20px;cursor:pointer;font-size:15px;background:var(--head);color:#fff;transition:.2s;}
+button:hover{filter:brightness(1.08);}
+.toolbar-actions{display:flex;gap:10px;flex-wrap:wrap;}
+.btn-auto{background:var(--num);}
+
+/* 待拖拽池 */
+.pool-title{font-size:13px;color:var(--muted);margin:6px 2px 10px;}
+.pool-area{background:var(--panel);border:2px dashed var(--line);border-radius:14px;padding:16px;min-height:96px;display:flex;flex-wrap:wrap;gap:10px;margin-bottom:26px;}
+.pool-area.drag-over{border-color:var(--num);background:var(--panel2);}
+
+/* 卡片 */
+.card{background:#fff;border:1px solid #e3e7ee;color:var(--text);
+  padding:8px 12px;border-radius:10px;cursor:grab;font-size:13.5px;position:relative;user-select:none;
+  transition:transform .15s,box-shadow .15s;line-height:1.35;}
+.card:active{cursor:grabbing;}
+.card:hover{transform:translateY(-2px);box-shadow:0 4px 12px rgba(40,60,90,.12);}
+.card .num{color:var(--num);font-weight:700;margin-right:4px;display:none;}
+.card.correct .num{display:inline;}
+.card.correct{background:#e6f6ee;border-color:var(--ok);color:#1f5e43;}
+.card.wrong{background:#fdecea;border-color:var(--err);color:#8a2f27;animation:shake .35s;}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+
+/* tooltip */
+.tip{visibility:hidden;opacity:0;position:fixed;z-index:999;max-width:50vw;background:#fff;color:#33404f;
+  border:1px solid #d8dde6;text-align:left;border-radius:10px;padding:12px 13px;font-size:12.5px;line-height:1.55;
+  box-shadow:0 8px 24px rgba(40,60,90,.16);transition:opacity .18s;pointer-events:none;}
+.tip.show{visibility:visible;opacity:1;}
+.tip h4{font-size:13.5px;margin-bottom:5px;color:var(--num);}
+.tip::after{content:"";position:absolute;left:18px;border:7px solid transparent;border-bottom-color:#fff;top:-14px;}
+.tip.flip::after{top:auto;bottom:-14px;border-bottom-color:transparent;border-top-color:#fff;}
+
+/* 阶段列 */
+.stages{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;align-items:stretch;}
+.stage-col{background:var(--panel);border-radius:14px;overflow:hidden;border:1px solid var(--line);display:flex;flex-direction:column;min-width:0;}
+.stage-col.stage-split{grid-column:span 2;}
+.stage-head{position:relative;padding:14px 12px;text-align:center;font-weight:700;font-size:14.5px;cursor:pointer;background:var(--head);color:#fff;}
+.stage-body{padding:12px;flex:1;display:flex;flex-direction:column;background:var(--panel2);}
+.stage-body.split{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.sub-stage{display:flex;flex-direction:column;min-width:0;}
+.sub-title{font-size:12px;font-weight:700;color:var(--muted);padding:2px 2px 8px;letter-spacing:.5px;}
+.drop-zone{padding:0;min-height:320px;flex:1;display:flex;flex-direction:column;gap:9px;border-radius:10px;transition:.15s;}
+.drop-zone.drag-over{background:#e9eef6;box-shadow:inset 0 0 0 2px var(--num);}
+.drop-zone .card{width:100%;}
+@media(max-width:1100px){.stages{grid-template-columns:repeat(3,minmax(0,1fr));}.stage-col.stage-split{grid-column:span 2;}}
+@media(max-width:760px){.stages{grid-template-columns:1fr;}.stage-col.stage-split{grid-column:span 1;}.stage-body.split{grid-template-columns:1fr;}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>APQP 五大阶段练习</h1>
+  <p>把卡片拖进正确的分类｜鼠标悬停显示说明，阶段标题悬停可查看核心目标</p>
+</header>
+
+<div class="toolbar">
+  <div class="score">已正确归类：<b id="ok">0</b> / <span id="total">0</span>　·　剩余待分类：<span id="left">0</span></div>
+  <div class="toolbar-actions">
+    <button id="autoBtn" class="btn-auto" onclick="autoClassify()">一键分类</button>
+    <button onclick="resetAll()">重置练习</button>
+  </div>
+</div>
+
+<div class="pool-title">▼ 待分类输出物（共 <span id="poolN"></span> 项，顺序随机）</div>
+<div class="pool-area" id="pool"></div>
+
+<div class="stages" id="stages"></div>
+</div>
+
+<div class="tip" id="tip"></div>
+
+<script>
+
+const DELAY=500;
+
+const stageName={
+  1:"1. 策划和项目定义",
+  2:"2. 产品设计和开发",
+  3:"3. 过程设计和开发",
+  4:"4. 产品和过程确认",
+  5:"5. 反馈、评估和纠正措施"
+};
+
+const goals={
+  1:"把客户呼声、商业之声、过程之声、产品可靠性研究、产品和过程假设及客户输入，转化为项目目标、产品保证计划与特殊特性方向，明确要做什么、做到什么程度。",
+  2:"把第一阶段收集的“客户需求”转化为可制造、可验证的具体设计方案。",
+  3:"把第二阶段冻结的“产品设计”转化为“可执行、可监控、可量产的制造系统”。",
+  4:"通过真实的试生产，验证前期的设计和制造系统是否真正具备稳定量产的能力。",
+  5:"在量产阶段持续监控、解决问题并推动改进，确保产品质量和过程能力长期稳定，同时持续维护控制计划、PFMEA、SOP/SIP及变更记录。"
+};
+
+const items=[
+  /* 第一阶段输入：6项 */
+  {t:"1in",n:"VOC 客户呼声",d:"市场反馈、客户信息、售后/保修体验、团队经验。"},
+  {t:"1in",n:"VOB 商业之声",d:"QCDST、投资、利润目标、营销策略。"},
+  {t:"1in",n:"VOP 过程之声",d:"标杆对比、差距、原因、追赶计划。"},
+  {t:"1in",n:"产品可靠性研究",d:"标杆对比、类似产品、客户需求与期望。"},
+  {t:"1in",n:"产品和过程假设",d:"对产品以及功能、性能、外观、生产过程的初步设想。"},
+  {t:"1in",n:"客户输入",d:"其它输入、后续用户反馈。"},
+
+  /* 第一阶段输出：11项 */
+  {t:"1out",n:"产品保证计划",d:"明确项目范围、进度、成本与初步风险，是产品保证的总纲。"},
+  {t:"1out",n:"设计目标",d:"把客户需求转化为可量化的设计指标。"},
+  {t:"1out",n:"可靠性和质量目标",d:"设定可靠性与质量水平的量化目标（如PPM、寿命）。"},
+  {t:"1out",n:"初始BOM（物料清单）",d:"初步物料清单，列出产品所需主要零部件/材料。"},
+  {t:"1out",n:"初始PFD（过程流程图）",d:"大致的制造步骤（如：注塑→组装→测试）。"},
+  {t:"1out",n:"初始特殊特性识别",d:"前期识别会要命的CC（安全/法规，如电池防爆）与非常关键的SC（重要功能，如刀片动平衡）。"},
+  {t:"1out",n:"APQP项目指标",d:"项目的KPI（如按期完成率等）。"},
+  {t:"1out",n:"产能规划",d:"一开始就评估产品放量后，生产线能否跟得上。"},
+  {t:"1out",n:"变更管理",d:"规定改图纸、换材料时走什么流程。"},
+  {t:"1out",n:"风险评估缓解计划",d:"针对新技术、新材料提前想好退路。"},
+  {t:"1out",n:"领导支持",d:"管理层对项目立项与资源投入的确认。"},
+
+  /* 第二阶段输出：13项 */
+  {t:"2",n:"工程图（包含数模数据）",d:"2D图纸与3D数模，定义产品的几何与尺寸要求。"},
+  {t:"2",n:"工程规范",d:"明确技术要求、性能与验收准则。"},
+  {t:"2",n:"材料规范",d:"规定材料牌号、成分与材料清单。"},
+  {t:"2",n:"图纸和规范变更",d:"设计变更履历（如ECN）。"},
+  {t:"2",n:"DFMEA",d:"提前识别设计潜在失效，降低后期整改成本。"},
+  {t:"2",n:"设计验证（DVP&R）",d:"用功能、性能、可靠性测试证明设计满足所有输入要求。"},
+  {t:"2",n:"设计评审",d:"跨部门团队对设计是否满足要求、制造可行性进行评审的记录。"},
+  {t:"2",n:"可制造性、装配性、服务性设计 DFM/DFA/DFS",d:"确保造得出来、装得上去。"},
+  {t:"2",n:"原型样件制造-控制计划",d:"针对样件制造阶段的检验和控制要求。"},
+  {t:"2",n:"产品和过程特殊特性",d:"识别关键/重要特性，为后续控制计划和作业指导书提供输入。"},
+  {t:"2",n:"新设备、工装和设施要求",d:"评估是否需要采购新设备、开新模具。"},
+  {t:"2",n:"量具、测试设备要求",d:"明确需要哪些检测工具。"},
+  {t:"2",n:"团队可行性承诺和领导支持",d:"跨部门团队确认设计可量产，管理层签字确认资源。"},
+
+  /* 第三阶段输出：10项 */
+  {t:"3",n:"过程流程图",d:"详细描述从接收物料、加工、装配、检验到仓储发运的整体过程流，明确关键控制点。"},
+  {t:"3",n:"平面布局图",d:"规划设备、工位、物流通道的物理位置，优化物料流转路线。"},
+  {t:"3",n:"PFMEA",d:"本阶段核心，提前识别制造过程潜在失效（设备故障、人为失误）并制定预防/探测措施。"},
+  {t:"3",n:"试生产控制计划",d:"针对试生产阶段的检验和控制要求，管控强度比量产更严（加严频次/100%检验）。"},
+  {t:"3",n:"过程说明书",d:"SOP/SIP 各工序的作业指导书和检验指导书，让员工知道“怎么做、怎么检”。"},
+  {t:"3",n:"包装标准和规范",d:"明确包装方式与防护要求，确保运输过程不受损。"},
+  {t:"3",n:"测量系统分析书（MSA计划）",d:"规划如何对量具做GR&R等分析，确保测量数据准确。"},
+  {t:"3",n:"初始过程能力研究计划（SPC计划）",d:"规划对特殊特性做Ppk/Cpk研究（试产Ppk≥1.67），验证过程稳定。"},
+  {t:"3",n:"产品/过程质量体系审核",d:"确认现有质量管理体系是否足以支持新产品量产。"},
+  {t:"3",n:"领导支持",d:"管理层对过程设计结果的确认，落实人员配备与培训等资源。"},
+
+  /* 第四阶段输出：8项 */
+  {t:"4",n:"有效生产运行",d:"在正式量产条件（正式设备/工装/人员/节拍）下连续生产（如连续生产1-8小时或至少300件），验证产能与过程稳定性。"},
+  {t:"4",n:"初始过程能力研究",d:"对特殊特性做统计分析（SPC/关注Ppk），试产Ppk≥1.67，量产Cpk≥1.33。"},
+  {t:"4",n:"测量系统分析（MSA）",d:"对关键量具做GR&R、偏倚、线性分析，确保测得准。"},
+  {t:"4",n:"生产确认试验",d:"全尺寸检验报告（FAI/ISR）从试产品抽样做全尺寸、理化、可靠性测试。"},
+  {t:"4",n:"包装评价",d:"验证包装方案能否在运输和仓储中有效保护产品。"},
+  {t:"4",n:"生产件批准（PPAP）",d:"含设计记录、DFMEA、流程图、PFMEA、控制计划、MSA、能力、全尺寸/性能报告等18项要素，是量产“通行证”。"},
+  {t:"4",n:"生产控制计划",d:"把“试生产CP”升级为正式“量产CP”，用于大批量生产。"},
+  {t:"4",n:"质量策划签发和领导支持",d:"阶段闭环，管理层确认各项指标达标后签发“量产放行指令”。"},
+
+  /* 第五阶段输出：4项 */
+  {t:"5",n:"减少变差",d:"通过SPC控制图、过程能力报告及减少变差报告，识别普通/特殊原因变差，持续降低不良率（PPM）。"},
+  {t:"5",n:"提升客户满意度",d:"跟踪客户反馈与满意度，推动问题闭环改善。"},
+  {t:"5",n:"改善交货和服务",d:"优化交付绩效与售后服务响应。"},
+  {t:"5",n:"经验教训和最佳实践，有效利用",d:"1.经验教训总结：将量产中踩过的坑、解决的疑难杂症整理成文档，形成企业的知识库<br> 2.最佳实践库更新：将验证有效的改善方案标准化，横向展开推广到其他类似产品线或新项目中，避免重复犯错 <br> 3.质量成本（COQ）分析报表：定期核算内部故障成本、外部故障成本、鉴定成本和预防成本，寻找降本增效的机会点"}
+];
+
+const targetCounts={};
+items.forEach(it=>{targetCounts[it.t]=(targetCounts[it.t]||0)+1;});
+
+const pool=document.getElementById('pool');
+const tip=document.getElementById('tip');
+let dragged=null, okCount=0, total=items.length;
+document.getElementById('total').textContent=total;
+document.getElementById('poolN').textContent=total;
+document.getElementById('left').textContent=total;
+
+/* ---- hover 1 秒后显示提示 ---- */
+let tipTimer=null, tipVisible=false, tipHtml='', lastX=0, lastY=0;
+function armTip(html){
+  clearTimeout(tipTimer);
+  tipHtml=html;
+  tipTimer=setTimeout(function(){
+    tip.innerHTML=tipHtml; tipVisible=true; tip.classList.add('show'); placeTip();
+  },DELAY);
+}
+function placeTip(){
+  if(!tipVisible)return;
+  const pad=12,w=tip.offsetWidth,h=tip.offsetHeight;
+  let x=lastX+14, y=lastY+18;
+  if(x+w>window.innerWidth-pad) x=window.innerWidth-w-pad;
+  if(y+h>window.innerHeight-pad){y=lastY-h-16;tip.classList.add('flip');}
+  else tip.classList.remove('flip');
+  tip.style.left=x+'px'; tip.style.top=y+'px';
+}
+function disarmTip(){clearTimeout(tipTimer);tipVisible=false;tip.classList.remove('show');}
+function trackMove(e){lastX=e.clientX;lastY=e.clientY;if(tipVisible)placeTip();}
+
+const stages=document.getElementById('stages');
+for(const k of [1,2,3,4,5]){
+  const col=document.createElement('div');
+  const split=(k===1);
+  col.className='stage-col'+(split?' stage-split':'');
+  col.dataset.stage=k;
+  if(split){
+    col.innerHTML='<div class="stage-head">'+stageName[k]+'</div>'+
+      '<div class="stage-body split">'+
+        '<div class="sub-stage"><div class="sub-title">输入（'+targetCounts['1in']+'）</div><div class="drop-zone" data-target="1in"></div></div>'+
+        '<div class="sub-stage"><div class="sub-title">输出（'+targetCounts['1out']+'）</div><div class="drop-zone" data-target="1out"></div></div>'+
+      '</div>';
+  }else{
+    col.innerHTML='<div class="stage-head">'+stageName[k]+'</div>'+
+      '<div class="stage-body"><div class="sub-stage"><div class="sub-title">输出（'+(targetCounts[String(k)]||0)+'）</div><div class="drop-zone" data-target="'+k+'"></div></div></div>';
+  }
+  stages.appendChild(col);
+  const head=col.querySelector('.stage-head');
+  head.addEventListener('mouseenter',function(e){
+    lastX=e.clientX;lastY=e.clientY;
+    armTip('<h4>'+stageName[k]+'</h4><div class="goal"><b>核心目标：</b>'+goals[k]+'</div>');
+  });
+  head.addEventListener('mousemove',trackMove);
+  head.addEventListener('mouseleave',disarmTip);
+}
+
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+const cnt={};
+items.forEach(it=>{cnt[it.t]=(cnt[it.t]||0)+1; it.idx=cnt[it.t];});
+
+shuffle(items.slice()).forEach(it=>{
+  const c=document.createElement('div');
+  c.className='card'; c.draggable=true; c.dataset.target=it.t; c.dataset.idx=it.idx; c.dataset.key=it.t+'_'+it.idx;
+  c.innerHTML='<span class="num">'+it.idx+'.</span>'+it.n;
+  c.addEventListener('mouseenter',function(e){lastX=e.clientX;lastY=e.clientY;armTip('<h4>'+it.n+'</h4>'+it.d);});
+  c.addEventListener('mousemove',trackMove);
+  c.addEventListener('mouseleave',disarmTip);
+  c.addEventListener('dragstart',function(){dragged=c;disarmTip();setTimeout(()=>c.style.opacity=.4,0);});
+  c.addEventListener('dragend',function(){setTimeout(()=>c.style.opacity=1,0);dragged=null;});
+  pool.appendChild(c);
+});
+
+function bind(zone){
+  zone.addEventListener('dragover',e=>{e.preventDefault();zone.classList.add('drag-over');});
+  zone.addEventListener('dragleave',()=>zone.classList.remove('drag-over'));
+  zone.addEventListener('drop',e=>{e.preventDefault();zone.classList.remove('drag-over');
+    if(!dragged)return;
+    dragged.classList.remove('correct','wrong');
+    const right=dragged.dataset.target===zone.dataset.target;
+    dragged.classList.add(right?'correct':'wrong');
+    if(!zone.contains(dragged)) zone.appendChild(dragged);
+    if(right) sortZone(zone);
+    recount(); saveState();
+  });
+}
+function sortZone(zone){
+  const ok=Array.from(zone.querySelectorAll('.card.correct'))
+    .sort((a,b)=>(+a.dataset.idx)-(+b.dataset.idx));
+  for(let i=ok.length-1;i>=0;i--) zone.insertBefore(ok[i], zone.firstElementChild);
+}
+document.querySelectorAll('.drop-zone').forEach(bind);
+pool.addEventListener('dragover',e=>e.preventDefault());
+pool.addEventListener('drop',e=>{e.preventDefault();if(dragged){dragged.classList.remove('correct','wrong');pool.appendChild(dragged);recount();saveState();}});
+
+function recount(){
+  okCount=document.querySelectorAll('.drop-zone .card.correct').length;
+  const placed=document.querySelectorAll('.drop-zone .card').length;
+  document.getElementById('ok').textContent=okCount;
+  document.getElementById('left').textContent=total-placed;
+}
+
+/* ===== 本地缓存：刷新不丢失进度 ===== */
+const LS_KEY='apqp_practice_v2';
+function saveState(){
+  const st={};
+  document.querySelectorAll('.card').forEach(function(c){
+    const p=c.parentElement;
+    let loc='pool';
+    if(p && p.classList.contains('drop-zone')) loc=p.dataset.target;
+    let cls=''; if(c.classList.contains('correct'))cls='correct'; else if(c.classList.contains('wrong'))cls='wrong';
+    st[c.dataset.key]={loc:loc,cls:cls};
+  });
+  try{localStorage.setItem(LS_KEY,JSON.stringify(st));}catch(e){}
+}
+function restoreState(){
+  let st; try{st=JSON.parse(localStorage.getItem(LS_KEY));}catch(e){return;}
+  if(!st)return;
+  const zones={};
+  document.querySelectorAll('.drop-zone').forEach(function(z){zones[z.dataset.target]=z;});
+  document.querySelectorAll('.card').forEach(function(c){
+    const v=st[c.dataset.key]; if(!v)return;
+    c.classList.remove('correct','wrong');
+    if(v.cls)c.classList.add(v.cls);
+    if(v.loc==='pool') pool.appendChild(c);
+    else if(zones[v.loc]) zones[v.loc].appendChild(c);
+  });
+  document.querySelectorAll('.drop-zone').forEach(sortZone);
+  recount();
+}
+function autoClassify(){
+  disarmTip();
+  dragged=null;
+  const zones={};
+  document.querySelectorAll('.drop-zone').forEach(function(z){zones[z.dataset.target]=z;});
+  document.querySelectorAll('.card').forEach(function(c){
+    c.classList.remove('correct','wrong');
+    c.classList.add('correct');
+    zones[c.dataset.target].appendChild(c);
+  });
+  document.querySelectorAll('.drop-zone').forEach(sortZone);
+  recount();
+  saveState();
+}
+function resetAll(){ try{localStorage.removeItem(LS_KEY);}catch(e){} location.reload(); }
+restoreState();
+</script>
+<script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
+</body>
+</html>
