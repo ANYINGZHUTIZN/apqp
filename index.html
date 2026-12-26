@@ -66,6 +66,28 @@ button:hover{filter:brightness(1.08);}
 .drop-zone .card{width:100%;}
 @media(max-width:1100px){.stages{grid-template-columns:repeat(3,minmax(0,1fr));}.stage-col.stage-split{grid-column:span 2;}}
 @media(max-width:760px){.stages{grid-template-columns:1fr;}.stage-col.stage-split{grid-column:span 1;}.stage-body.split{grid-template-columns:1fr;}}
+
+/* 思维导图图片查看器 */
+.btn-map{background:#6b5b95;}
+.map-modal{position:fixed;inset:0;z-index:2000;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(18,24,35,.78);backdrop-filter:blur(4px);}
+.map-modal.open{display:flex;}
+body.map-open{overflow:hidden;}
+.map-dialog{width:min(1500px,100%);height:calc(100vh - 36px);height:calc(100dvh - 36px);background:#fff;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 60px rgba(0,0,0,.38);}
+.map-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 14px;background:#fff;border-bottom:1px solid var(--line);}
+.map-title{font-size:15px;font-weight:700;color:var(--text);white-space:nowrap;}
+.map-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
+.map-controls button{padding:6px 11px;font-size:13px;background:#eef1f6;color:#354154;border:1px solid #dce1e9;}
+.map-controls button:hover{background:#e3e8f1;filter:none;}
+.map-zoom{min-width:52px;text-align:center;font-size:13px;font-weight:700;color:var(--num);font-variant-numeric:tabular-nums;}
+.map-controls .map-close{width:34px;height:34px;padding:0;font-size:23px;line-height:1;background:var(--err);color:#fff;border:none;}
+.map-controls .map-close:hover{background:#bf4439;}
+.map-viewport{position:relative;flex:1;overflow:hidden;background:#e9edf2;background-image:linear-gradient(45deg,#dfe4eb 25%,transparent 25%),linear-gradient(-45deg,#dfe4eb 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#dfe4eb 75%),linear-gradient(-45deg,transparent 75%,#dfe4eb 75%);background-size:20px 20px;background-position:0 0,0 10px,10px -10px,-10px 0;cursor:grab;touch-action:none;user-select:none;}
+.map-viewport.dragging{cursor:grabbing;}
+.map-stage{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;}
+.map-stage img{display:block;width:auto;height:auto;max-width:none;pointer-events:none;user-select:none;-webkit-user-drag:none;}
+.map-error{position:absolute;inset:0;z-index:3;display:none;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--err);font-size:15px;line-height:1.7;background:rgba(233,237,242,.96);}
+.map-error.show{display:flex;}
+@media(max-width:760px){.map-modal{padding:8px;}.map-dialog{height:calc(100vh - 16px);height:calc(100dvh - 16px);border-radius:10px;}.map-toolbar{padding:8px;}.map-title{font-size:14px;}.map-controls{gap:5px;}.map-controls button{padding:5px 8px;font-size:12px;}.map-controls .map-close{width:30px;height:30px;}}
 </style>
 </head>
 <body>
@@ -78,6 +100,7 @@ button:hover{filter:brightness(1.08);}
 <div class="toolbar">
   <div class="score">已正确归类：<b id="ok">0</b> / <span id="total">0</span>　·　剩余待分类：<span id="left">0</span></div>
   <div class="toolbar-actions">
+    <button id="mapBtn" class="btn-map" type="button" onclick="openMap()">查看APQP思维导图</button>
     <button id="autoBtn" class="btn-auto" onclick="autoClassify()">一键分类</button>
     <button onclick="resetAll()">重置练习</button>
   </div>
@@ -89,6 +112,27 @@ button:hover{filter:brightness(1.08);}
 <div class="stages" id="stages"></div>
 </div>
 
+<div class="map-modal" id="mapModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="mapTitle">
+  <div class="map-dialog">
+    <div class="map-toolbar">
+      <div class="map-title" id="mapTitle">APQP 五大阶段思维导图</div>
+      <div class="map-controls">
+        <button type="button" onclick="zoomMapBy(0.8)" title="缩小" aria-label="缩小图片">−</button>
+        <span class="map-zoom" id="mapZoom" aria-live="polite">100%</span>
+        <button type="button" onclick="zoomMapBy(1.25)" title="放大" aria-label="放大图片">＋</button>
+        <button type="button" onclick="fitMap()">适应屏幕</button>
+        <button type="button" onclick="actualSizeMap()">1:1</button>
+        <button type="button" class="map-close" id="mapCloseBtn" onclick="closeMap()" title="关闭" aria-label="关闭图片查看器">×</button>
+      </div>
+    </div>
+    <div class="map-viewport" id="mapViewport">
+      <div class="map-stage" id="mapStage">
+        <img id="mapImage" src="./APQP.png" alt="APQP 五大阶段思维导图" draggable="false">
+      </div>
+      <div class="map-error" id="mapError">图片加载失败，请确认 APQP.png 与 index.html 位于同一目录。</div>
+    </div>
+  </div>
+</div>
 <div class="tip" id="tip"></div>
 
 <script>
@@ -323,6 +367,244 @@ function autoClassify(){
 }
 function resetAll(){ try{localStorage.removeItem(LS_KEY);}catch(e){} location.reload(); }
 restoreState();
+/* ===== 思维导图图片查看器 ===== */
+const mapModal=document.getElementById('mapModal');
+const mapViewport=document.getElementById('mapViewport');
+const mapStage=document.getElementById('mapStage');
+const mapImage=document.getElementById('mapImage');
+const mapZoom=document.getElementById('mapZoom');
+const mapCloseBtn=document.getElementById('mapCloseBtn');
+const mapError=document.getElementById('mapError');
+const MAP_VIEW_KEY='apqp_map_view_v1';
+const mapState={
+  scale:1,x:0,y:0,naturalWidth:0,naturalHeight:0,fitScale:1,minScale:0.03,maxScale:8,
+  pointers:new Map(),drag:null,pinch:null,lastFocus:null,saveTimer:null
+};
+
+function mapIsOpen(){return mapModal.classList.contains('open');}
+function openMap(){
+  disarmTip();
+  mapState.lastFocus=document.activeElement;
+  mapModal.classList.add('open');
+  mapModal.setAttribute('aria-hidden','false');
+  document.body.classList.add('map-open');
+  if(mapImage.complete&&mapImage.naturalWidth){
+    mapState.naturalWidth=mapImage.naturalWidth;
+    mapState.naturalHeight=mapImage.naturalHeight;
+    restoreMapView();
+    requestAnimationFrame(restoreMapView);
+  }
+  setTimeout(function(){mapCloseBtn.focus();},0);
+}
+function closeMap(){
+  saveMapView();
+  clearTimeout(mapState.saveTimer);
+  mapModal.classList.remove('open');
+  mapModal.setAttribute('aria-hidden','true');
+  document.body.classList.remove('map-open');
+  mapState.pointers.clear();
+  mapState.drag=null;
+  mapState.pinch=null;
+  mapViewport.classList.remove('dragging');
+  if(mapState.lastFocus&&typeof mapState.lastFocus.focus==='function')mapState.lastFocus.focus();
+}
+function clampMapScale(value){
+  return Math.min(mapState.maxScale,Math.max(mapState.minScale,value));
+}
+function applyMapTransform(){
+  mapStage.style.transform='translate3d('+mapState.x+'px,'+mapState.y+'px,0) scale('+mapState.scale+')';
+  mapZoom.textContent=Math.round(mapState.scale*100)+'%';
+  scheduleSaveMapView();
+}
+function saveMapView(){
+  if(!mapIsOpen()||!mapState.naturalWidth||!mapState.naturalHeight||!mapState.scale)return;
+  const vw=mapViewport.clientWidth,vh=mapViewport.clientHeight;
+  if(!vw||!vh)return;
+  const centerX=(vw/2-mapState.x)/mapState.scale;
+  const centerY=(vh/2-mapState.y)/mapState.scale;
+  try{localStorage.setItem(MAP_VIEW_KEY,JSON.stringify({scale:mapState.scale,centerX:centerX,centerY:centerY}));}catch(e){}
+}
+function scheduleSaveMapView(){
+  if(!mapIsOpen())return;
+  clearTimeout(mapState.saveTimer);
+  mapState.saveTimer=setTimeout(saveMapView,120);
+}
+function clampMapPan(){
+  if(!mapState.naturalWidth||!mapState.naturalHeight)return;
+  const vw=mapViewport.clientWidth,vh=mapViewport.clientHeight;
+  const sw=mapState.naturalWidth*mapState.scale,sh=mapState.naturalHeight*mapState.scale;
+  const margin=Math.min(80,Math.max(24,Math.min(vw,vh)*0.1));
+  if(sw<=vw)mapState.x=(vw-sw)/2;
+  else mapState.x=Math.min(margin,Math.max(vw-sw-margin,mapState.x));
+  if(sh<=vh)mapState.y=(vh-sh)/2;
+  else mapState.y=Math.min(margin,Math.max(vh-sh-margin,mapState.y));
+}
+function updateMapFitScale(){
+  if(!mapState.naturalWidth||!mapState.naturalHeight)return 1;
+  const vw=Math.max(1,mapViewport.clientWidth),vh=Math.max(1,mapViewport.clientHeight);
+  const fit=Math.min((vw-36)/mapState.naturalWidth,(vh-36)/mapState.naturalHeight,1);
+  mapState.fitScale=Math.max(0.02,fit);
+  mapState.minScale=Math.max(0.02,mapState.fitScale*0.7);
+  return mapState.fitScale;
+}
+function centerMap(){
+  const vw=mapViewport.clientWidth,vh=mapViewport.clientHeight;
+  mapState.x=(vw-mapState.naturalWidth*mapState.scale)/2;
+  mapState.y=(vh-mapState.naturalHeight*mapState.scale)/2;
+  applyMapTransform();
+}
+function fitMap(){
+  if(!mapState.naturalWidth||!mapState.naturalHeight)return;
+  mapState.scale=clampMapScale(updateMapFitScale());
+  centerMap();
+}
+function restoreMapView(){
+  if(!mapState.naturalWidth||!mapState.naturalHeight)return;
+  updateMapFitScale();
+  let saved=null;
+  try{saved=JSON.parse(localStorage.getItem(MAP_VIEW_KEY));}catch(e){}
+  if(saved&&Number.isFinite(saved.scale)&&saved.scale>0&&Number.isFinite(saved.centerX)&&Number.isFinite(saved.centerY)){
+    mapState.scale=clampMapScale(saved.scale);
+    const centerX=Math.min(mapState.naturalWidth,Math.max(0,saved.centerX));
+    const centerY=Math.min(mapState.naturalHeight,Math.max(0,saved.centerY));
+    const vw=mapViewport.clientWidth,vh=mapViewport.clientHeight;
+    mapState.x=vw/2-centerX*mapState.scale;
+    mapState.y=vh/2-centerY*mapState.scale;
+    clampMapPan();
+    applyMapTransform();
+  }else{
+    fitMap();
+  }
+}
+function actualSizeMap(){
+  if(!mapState.naturalWidth||!mapState.naturalHeight)return;
+  updateMapFitScale();
+  mapState.scale=1;
+  centerMap();
+}
+function zoomMapAt(nextScale,clientX,clientY){
+  if(!mapState.naturalWidth||!mapState.naturalHeight)return;
+  const rect=mapViewport.getBoundingClientRect();
+  const px=clientX-rect.left,py=clientY-rect.top;
+  const worldX=(px-mapState.x)/mapState.scale;
+  const worldY=(py-mapState.y)/mapState.scale;
+  mapState.scale=clampMapScale(nextScale);
+  mapState.x=px-worldX*mapState.scale;
+  mapState.y=py-worldY*mapState.scale;
+  clampMapPan();
+  applyMapTransform();
+}
+function zoomMapBy(factor,clientX,clientY){
+  const rect=mapViewport.getBoundingClientRect();
+  const x=typeof clientX==='number'?clientX:rect.left+rect.width/2;
+  const y=typeof clientY==='number'?clientY:rect.top+rect.height/2;
+  zoomMapAt(mapState.scale*factor,x,y);
+}
+function beginMapPinch(){
+  const pts=Array.from(mapState.pointers.values());
+  if(pts.length<2)return;
+  const p1=pts[0],p2=pts[1];
+  const rect=mapViewport.getBoundingClientRect();
+  const midX=(p1.x+p2.x)/2-rect.left;
+  const midY=(p1.y+p2.y)/2-rect.top;
+  mapState.pinch={
+    distance:Math.max(1,Math.hypot(p2.x-p1.x,p2.y-p1.y)),
+    scale:mapState.scale,
+    worldX:(midX-mapState.x)/mapState.scale,
+    worldY:(midY-mapState.y)/mapState.scale
+  };
+  mapState.drag=null;
+}
+
+mapImage.addEventListener('load',function(){
+  mapState.naturalWidth=mapImage.naturalWidth;
+  mapState.naturalHeight=mapImage.naturalHeight;
+  mapError.classList.remove('show');
+  mapImage.style.visibility='visible';
+  if(mapIsOpen())requestAnimationFrame(restoreMapView);
+});
+mapImage.addEventListener('error',function(){
+  mapImage.style.visibility='hidden';
+  mapError.classList.add('show');
+});
+mapModal.addEventListener('click',function(e){if(e.target===mapModal)closeMap();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&mapIsOpen())closeMap();});
+
+mapViewport.addEventListener('wheel',function(e){
+  if(!mapIsOpen())return;
+  e.preventDefault();
+  const unit=e.deltaMode===1?16:(e.deltaMode===2?mapViewport.clientHeight:1);
+  const factor=Math.min(2,Math.max(0.5,Math.exp(-e.deltaY*unit*0.0015)));
+  zoomMapBy(factor,e.clientX,e.clientY);
+},{passive:false});
+
+mapViewport.addEventListener('pointerdown',function(e){
+  if(e.pointerType==='mouse'&&e.button!==0)return;
+  e.preventDefault();
+  try{mapViewport.setPointerCapture(e.pointerId);}catch(err){}
+  mapState.pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(mapState.pointers.size===1){
+    mapState.drag={id:e.pointerId,startX:e.clientX,startY:e.clientY,originX:mapState.x,originY:mapState.y};
+    mapState.pinch=null;
+    mapViewport.classList.add('dragging');
+  }else if(mapState.pointers.size===2){
+    beginMapPinch();
+  }
+});
+mapViewport.addEventListener('pointermove',function(e){
+  if(!mapState.pointers.has(e.pointerId))return;
+  e.preventDefault();
+  mapState.pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(mapState.pointers.size>=2&&mapState.pinch){
+    const pts=Array.from(mapState.pointers.values());
+    const p1=pts[0],p2=pts[1];
+    const dist=Math.max(1,Math.hypot(p2.x-p1.x,p2.y-p1.y));
+    const rect=mapViewport.getBoundingClientRect();
+    const midX=(p1.x+p2.x)/2-rect.left;
+    const midY=(p1.y+p2.y)/2-rect.top;
+    const nextScale=clampMapScale(mapState.pinch.scale*dist/mapState.pinch.distance);
+    mapState.scale=nextScale;
+    mapState.x=midX-mapState.pinch.worldX*nextScale;
+    mapState.y=midY-mapState.pinch.worldY*nextScale;
+    applyMapTransform();
+    return;
+  }
+  if(mapState.drag&&mapState.drag.id===e.pointerId){
+    mapState.x=mapState.drag.originX+e.clientX-mapState.drag.startX;
+    mapState.y=mapState.drag.originY+e.clientY-mapState.drag.startY;
+    clampMapPan();
+    applyMapTransform();
+  }
+});
+function endMapPointer(e){
+  if(!mapState.pointers.has(e.pointerId))return;
+  mapState.pointers.delete(e.pointerId);
+  try{mapViewport.releasePointerCapture(e.pointerId);}catch(err){}
+  if(mapState.pointers.size===1){
+    const entry=Array.from(mapState.pointers.entries())[0];
+    mapState.drag={id:entry[0],startX:entry[1].x,startY:entry[1].y,originX:mapState.x,originY:mapState.y};
+    mapState.pinch=null;
+    mapViewport.classList.add('dragging');
+  }else if(mapState.pointers.size===0){
+    mapState.drag=null;
+    mapState.pinch=null;
+    mapViewport.classList.remove('dragging');
+  }
+}
+mapViewport.addEventListener('pointerup',endMapPointer);
+mapViewport.addEventListener('pointercancel',endMapPointer);
+mapViewport.addEventListener('dblclick',function(e){
+  e.preventDefault();
+  if(mapState.scale<Math.max(mapState.fitScale*1.8,0.5))zoomMapAt(1,e.clientX,e.clientY);
+  else fitMap();
+});
+window.addEventListener('resize',function(){
+  if(!mapIsOpen()||!mapState.naturalWidth)return;
+  updateMapFitScale();
+  clampMapPan();
+  applyMapTransform();
+});
+window.addEventListener('beforeunload',function(){if(mapIsOpen())saveMapView();});
 </script>
 <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
 </body>
